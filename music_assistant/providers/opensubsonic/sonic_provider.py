@@ -83,6 +83,7 @@ if TYPE_CHECKING:
 
 CONF_BASE_URL = "baseURL"
 CONF_API_KEY = "api_key"
+CONF_MUSIC_FOLDER_ID = "music_folder_id"
 CONF_ENABLE_PODCASTS = "enable_podcasts"
 CONF_ENABLE_RADIO_STATIONS = "enable_radio_stations"
 CONF_ENABLE_LEGACY_AUTH = "enable_legacy_auth"
@@ -114,6 +115,7 @@ class OpenSonicProvider(MusicProvider):
     _id_lyrics: bool = False
     _direct_podcast_episode: bool = False
     _raw_file: bool = True
+    _music_folder_id: str | None = None
 
     async def get_config_entries(self) -> tuple[ConfigEntry, ...]:
         """Return Config entries to setup this provider."""
@@ -251,6 +253,8 @@ class OpenSonicProvider(MusicProvider):
         self._pagination_size = int(str(self.config.get_value(CONF_PAGE_SIZE)))
         self._pagination_size = min(self._pagination_size, 500)
         self._raw_file = bool(self.config.get_value(CONF_RAW_FILE))
+        music_folder_id = self.get_setup_value(CONF_MUSIC_FOLDER_ID)
+        self._music_folder_id = str(music_folder_id) if music_folder_id else None
 
     async def unload(self, is_removed: bool = False) -> None:
         """Unload the provider."""
@@ -368,6 +372,7 @@ class OpenSonicProvider(MusicProvider):
             album_offset=0,
             song_count=songs,
             song_offset=0,
+            music_folder_id=self._music_folder_id,
         )
 
         if answer.artist:
@@ -416,7 +421,7 @@ class OpenSonicProvider(MusicProvider):
 
     async def get_library_artists(self) -> AsyncGenerator[Artist]:
         """Provide a generator for reading all artists."""
-        artists = await self.conn.get_artists()
+        artists = await self.conn.get_indexes(music_folder_id=self._music_folder_id)
 
         if not artists.index:
             return
@@ -441,6 +446,7 @@ class OpenSonicProvider(MusicProvider):
             ltype="alphabeticalByArtist",
             size=size,
             offset=offset,
+            music_folder_id=self._music_folder_id,
         )
         while albums:
             for album in albums:
@@ -450,6 +456,7 @@ class OpenSonicProvider(MusicProvider):
                 ltype="alphabeticalByArtist",
                 size=size,
                 offset=offset,
+                music_folder_id=self._music_folder_id,
             )
 
     async def get_library_playlists(self) -> AsyncGenerator[Playlist]:
@@ -490,6 +497,7 @@ class OpenSonicProvider(MusicProvider):
                 album_count=0,
                 song_offset=offset,
                 song_count=count,
+                music_folder_id=self._music_folder_id,
             )
         except ParameterError:
             # Older Navidrome does not accept an empty string and requires the empty quotes
@@ -500,6 +508,7 @@ class OpenSonicProvider(MusicProvider):
                 album_count=0,
                 song_offset=offset,
                 song_count=count,
+                music_folder_id=self._music_folder_id,
             )
         while results.song:
             album: Album | None = None
@@ -517,6 +526,7 @@ class OpenSonicProvider(MusicProvider):
                 album_count=0,
                 song_offset=offset,
                 song_count=count,
+                music_folder_id=self._music_folder_id,
             )
 
     @use_cache(3600 * 3)  # cache for 3 hours
@@ -1051,7 +1061,7 @@ class OpenSonicProvider(MusicProvider):
             name="Starred Items",
             translation_key="starred_items",
         )
-        starred = await self.conn.get_starred2()
+        starred = await self.conn.get_starred2(music_folder_id=self._music_folder_id)
         if starred.album:
             for sonic_album in starred.album[: self._reco_limit]:
                 faves.items.append(parse_album(self.logger, self.instance_id, sonic_album))
@@ -1075,7 +1085,9 @@ class OpenSonicProvider(MusicProvider):
             name="New Albums",
             translation_key="recently_added_albums",
         )
-        new_albums = await self.conn.get_album_list2(ltype="newest", size=self._reco_limit)
+        new_albums = await self.conn.get_album_list2(
+            ltype="newest", size=self._reco_limit, music_folder_id=self._music_folder_id
+        )
         for sonic_album in new_albums:
             new_stuff.items.append(parse_album(self.logger, self.instance_id, sonic_album))
         return new_stuff
@@ -1088,7 +1100,9 @@ class OpenSonicProvider(MusicProvider):
             name="Most Played Albums",
             translation_key="most_played_albums",
         )
-        albums = await self.conn.get_album_list2(ltype="frequent", size=self._reco_limit)
+        albums = await self.conn.get_album_list2(
+            ltype="frequent", size=self._reco_limit, music_folder_id=self._music_folder_id
+        )
         for sonic_album in albums:
             recent.items.append(parse_album(self.logger, self.instance_id, sonic_album))
         return recent
